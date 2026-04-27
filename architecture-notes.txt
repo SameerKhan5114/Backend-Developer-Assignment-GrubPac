@@ -1,0 +1,44 @@
+# Content Broadcasting System Architecture Notes
+
+## Overview
+The Content Broadcasting System is a Node.js backend designed for educational content delivery. It allows teachers to upload content, principals to review/approve it, and students to view the currently broadcasting content.
+
+## Key Components
+- **Backend**: Node.js with Express.
+- **Database**: MySQL with Sequelize ORM.
+- **Authentication**: JWT-based auth with Role-Based Access Control (RBAC).
+- **Storage**: Local disk storage for file uploads via Multer.
+
+## Database Design
+- **Users**: Stores teacher and principal profiles.
+- **Content**: Metadata for uploaded files (title, subject, status, time windows).
+- **Content Slots**: Subject-based rotation registry.
+- **Content Schedule**: Linkage between content and slots, defining duration and rotation order.
+
+## Core Logic: Modulo Rotation
+To avoid complex CRON jobs, the "live" content is calculated dynamically at request time:
+1. Identify all approved content for a teacher that is valid for the current time window.
+2. Group content by subject (slots).
+3. Calculate the elapsed time from the start of the day in minutes.
+4. Use modulo arithmetic against the total duration of all active content in a slot to determine which item is currently "on air".
+   `active_item_index = (elapsed_minutes % total_duration)`
+5. This ensures a seamless, consistent loop across all clients without server-side state management for the broadcast position.
+
+## API Structure
+- `/api/auth`: Registration and Login.
+- `/api/teacher`: Content upload and status tracking.
+- `/api/principal`: Content review and approval workflow.
+- `/api/content`: Public broadcasting endpoints.
+
+## Edge Case Handling
+- **Time Window Validation**: Joi validation ensures `end_time` > `start_time` and `duration` is positive.
+- **Empty Cycles**: If no content is active for a slot, the system returns a friendly "No content available" message instead of failing.
+- **Midnight Rollover**: Modulo logic uses minutes-from-midnight as a relative baseline, ensuring seamless transitions across days.
+- **Multer Filter**: Strict file extension and MIME type checking prevents malicious uploads.
+- **Database Integrity**: Transactions ensure `Content` and `ContentSchedule` are created atomically.
+
+## Scalability Thinking
+- **Stateless Broadcasting**: The rotation logic is calculated in-memory at request time. This allows the backend to scale horizontally behind a load balancer without needing a centralized scheduler or CRON service.
+- **Indexing**: Critical fields (`subject`, `status`, `start_time`, `end_time`) are indexed for O(log n) query performance, ensuring the system remains fast even with thousands of content pieces.
+- **Pagination**: All list APIs implement pagination to prevent large payloads and reduce memory overhead on both server and client.
+- **Decoupled Business Logic**: Services handle logic separately from controllers, making it easy to migrate to a microservices architecture if needed.
